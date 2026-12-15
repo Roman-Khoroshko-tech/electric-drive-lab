@@ -1,0 +1,15 @@
+{
+  "name": "electric-drive-lab",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "dev": "node scripts/serve.js",
+    "test": "node --test \"test/*.test.js\"",
+    "test:browser": "node scripts/test-browser.js",
+    "verify:openmodelica": "node verification/openmodelica/compare.js",
+    "build": "node scripts/build.js",
+    "preview": "node scripts/serve.js --dist"
+  }
+}

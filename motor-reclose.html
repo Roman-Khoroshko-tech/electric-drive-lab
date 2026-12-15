@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Повторне включення двигуна · Electric Drive Lab</title>
+  <link rel="stylesheet" href="./src/styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">До основного вмісту</a>
+  <main id="main" class="shell">
+    <div class="intro">
+      <div class="intro-heading">
+        <h1>Повторне включення асинхронного двигуна після вибігу</h1>
+        <button type="button" class="theme-toggle" aria-label="Темна тема" aria-pressed="false"><span aria-hidden="true">◐</span></button>
+      </div>
+      <p>Lafert AMHE 112M BA2 <span aria-hidden="true">·</span> 5,5 кВт <span aria-hidden="true">·</span> 400 В Δ <span aria-hidden="true">·</span> 50 Гц <span aria-hidden="true">·</span> Насосне навантаження</p>
+      <nav class="section-nav" aria-label="Розділи демонстратора">
+        <a href="#coast">Вибіг</a><a href="#voltages">Напруги</a><a href="#transient">Струм і механіка</a><a href="#theory">Теорія та параметри</a>
+        <a class="catalog-return" href="./#catalog">До каталогу</a>
+      </nav>
+    </div>
+
+    <p id="startup-status" class="note" role="status">Для інтерактивних графіків потрібні JavaScript і запуск через HTTP.</p>
+    <div id="interactive-demo" hidden>
+    <section id="coast" aria-labelledby="coast-title">
+      <h2 id="coast-title">Вибіг та момент замикання</h2>
+      <div class="workbench">
+        <div class="panel controls">
+          <label for="coast-time">Час вибігу до зупинки <output for="coast-time" id="coast-value">650 мс</output></label>
+          <input id="coast-time" type="range" min="30" max="5000" step="10" value="650">
+          <div class="segments" role="group" aria-label="Сценарії вибігу">
+            <button type="button" data-coast="100" aria-pressed="false">Швидкий</button>
+            <button type="button" data-coast="650" aria-pressed="true">Середній</button>
+            <button type="button" data-coast="3000" aria-pressed="false">Тривалий</button>
+          </div>
+          <label for="close-time">Замикання після відключення <output for="close-time" id="close-value">200 мс</output></label>
+          <input id="close-time" type="range" min="0" max="900" step="0.1" value="200">
+          <dl class="readouts">
+            <div><dt>Швидкість</dt><dd id="coast-rpm">—</dd></div>
+            <div><dt>Залишкова ЕРС</dt><dd id="residual">—</dd></div>
+            <div><dt>Зсув напруг</dt><dd id="phase-shift">—</dd></div>
+            <div><dt>Обертання поля</dt><dd id="field-hz">—</dd></div>
+          </dl>
+        </div>
+        <div class="panel plot-panel">
+          <h3>Швидкість і згасання ЕРС</h3>
+          <div class="legend">
+            <span class="speed"><i></i> Швидкість від початкової</span>
+            <span class="residual"><i class="dashed"></i> Амплітуда ЕРС від мережевої</span>
+          </div>
+          <canvas id="coast-chart" class="chart selectable" tabindex="0" role="img" aria-label="Вибіг та ЕРС у відсотках. Вибір часу натисканням або клавішами зі стрілками."></canvas>
+          <p class="hint">Виберіть момент замикання на графіку або повзунком.</p>
+        </div>
+      </div>
+
+    </section>
+
+    <section id="voltages" aria-labelledby="voltages-title">
+      <h2 id="voltages-title">Напруги до замикання</h2>
+      <div class="panel voltage-panel">
+        <div class="legend"><span><i></i> Мережа</span><span><i class="dashed"></i> Залишкова напруга двигуна</span></div>
+        <div class="voltage-grid">
+          <div>
+            <div class="wave-window">
+              <label for="wave-duration">Тривалість вікна осцилограм <output id="wave-duration-value" for="wave-duration">120 мс</output></label>
+              <input id="wave-duration" type="range" min="20" max="400" step="10" value="120" aria-valuetext="120 мс" aria-controls="waveforms">
+            </div>
+            <p class="hint">Ведіть мишкою по осцилограмі із затиснутою лівою кнопкою, щоб обертати вектори.</p>
+            <div id="waveforms"></div>
+          </div>
+          <div>
+            <h3>Вектори напруг</h3>
+            <canvas id="vector-chart" class="vectors" role="img" aria-label="Вектори трьох напруг мережі та двигуна. Кути наведено в таблиці."></canvas>
+            <table id="phase-table">
+              <thead><tr><th scope="col">Пара</th><th scope="col">Мережа</th><th scope="col">Двигун</th><th scope="col">Зсув</th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <p class="hint">За амплітуди ЕРС нижче 2% мережевої кут двигуна не відображається.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="transient" aria-labelledby="transient-title">
+      <div class="section-heading">
+        <h2 id="transient-title">Перехідний процес після замикання</h2>
+        <div class="segments" role="group" aria-label="Вікно струму й моменту">
+          <button type="button" data-window="0.06" aria-pressed="false">60 мс</button>
+          <button type="button" data-window="0.2" aria-pressed="true">200 мс</button>
+          <button type="button" data-window="2" aria-pressed="false">2 с</button>
+        </div>
+      </div>
+      <p id="simulation-status" class="hint" role="status">Підготовка розрахунку…</p>
+      <div id="transient-results" aria-busy="true" hidden>
+        <div class="panel plot-panel">
+          <h3>Лінійні струми</h3>
+          <div class="legend"><span class="phase-0"><i></i> L1</span><span class="phase-1"><i></i> L2</span><span class="phase-2"><i></i> L3</span></div>
+          <div id="current-comparison" class="compare">
+            <div><h4>Повторне включення</h4><canvas id="current-moving" class="chart selectable" tabindex="0" role="img" aria-label="Лінійні струми при повторному включенні, А. Стрілки пересувають курсор."></canvas><p class="cursor-data" id="current-moving-readout"></p></div>
+            <div><h4>Прямий пуск зі стоянки</h4><canvas id="current-direct" class="chart selectable" tabindex="0" role="img" aria-label="Лінійні струми при прямому пуску, А. Стрілки пересувають курсор."></canvas><p class="cursor-data" id="current-direct-readout"></p></div>
+          </div>
+          <h4>Найбільший RMS серед трьох ліній, А</h4>
+          <table id="rms-table">
+            <thead><tr><th scope="col">Після замикання</th><th scope="col">Повторне включення</th><th scope="col">Прямий пуск</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <div class="panel plot-panel">
+          <h3>Електромагнітний момент і момент навантаження</h3>
+          <div class="legend">
+            <span class="moving"><i></i> Повторне включення</span><span class="direct"><i></i> Прямий пуск</span>
+            <span><i class="dashed"></i> Насос (колір сценарію)</span><span class="reference"><i class="dotted"></i> Номінальний · 18 Н·м</span>
+          </div>
+          <canvas id="torque-chart" class="chart tall selectable" tabindex="0" role="img" aria-label="Момент двигуна та насоса, Н·м. Стрілки пересувають курсор."></canvas>
+          <p class="cursor-data" id="torque-readout"></p>
+          <table id="peaks-table">
+            <thead><tr><th scope="col">Екстремуми за 2 с</th><th scope="col">Повторне включення</th><th scope="col">Прямий пуск</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <div class="panel plot-panel">
+          <h3>Швидкість ротора</h3>
+          <div class="legend">
+            <span class="speed"><i class="dashed"></i> Вибіг</span><span class="moving"><i></i> Повторне включення</span><span class="direct"><i></i> Прямий пуск</span>
+            <span class="reference"><i class="dashed"></i> Номінальна · 2920 об/хв</span><span class="reference"><i class="dotted"></i> Синхронна · 3000 об/хв</span>
+          </div>
+          <canvas id="speed-chart" class="chart tall selectable" tabindex="0" role="img" aria-label="Швидкість до та після замикання, обертів за хвилину. Стрілки пересувають курсор."></canvas>
+          <p class="cursor-data" id="speed-readout"></p>
+          <p class="hint">Нуль часу відповідає замиканню в обох сценаріях. Вибіг показано до цієї події.</p>
+        </div>
+      </div>
+    </section>
+
+    </div>
+    <section id="theory" class="theory" aria-labelledby="theory-title">
+      <h2 id="theory-title">Теорія та параметри</h2>
+      <figure class="panel scheme">
+        <figcaption>Функціональна схема</figcaption>
+        <svg viewBox="0 0 640 92" aria-label="Трифазна мережа, комутаційний апарат, асинхронний двигун і насос" role="img">
+          <g fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="21" y="16" width="118" height="61" rx="12"/>
+            <path d="M54 37q6 -8 12 0t12 0t12 0t12 0 M54 47q6 -8 12 0t12 0t12 0t12 0 M54 57q6 -8 12 0t12 0t12 0"/>
+            <path class="wire" d="M139 46h42 M299 46h42 M459 46h42"/>
+            <rect x="181" y="16" width="118" height="61" rx="12"/>
+            <circle cx="218" cy="46" r="3"/><circle cx="261" cy="46" r="3"/>
+            <path d="M222 45l35 -17"/>
+            <rect x="341" y="16" width="118" height="61" rx="12"/>
+            <circle cx="400" cy="46" r="20"/>
+            <path d="M392 54V38l8 9l8 -9v16"/>
+            <rect x="501" y="16" width="118" height="61" rx="12"/>
+            <circle cx="556" cy="49" r="17"/><path d="M556 32h27v11h-11 M545 62l-4 8h30l-4 -8 M556 44v10m-5 -5h10"/>
+          </g>
+        </svg>
+        <div class="scheme-labels"><span>Мережа</span><span>Комутаційний апарат</span><span>Двигун</span><span>Насос</span></div>
+        <p id="switch-state" class="hint">Безпосередньо перед замиканням апарат розімкнено.</p>
+      </figure>
+
+      <div class="panel">
+        <h3>Від вибігу до повторного включення</h3>
+        <p>Після переривання струму магнітне поле ротора ще зчеплене з обмотками статора й наводить міжфазну напругу. Потокозчеплення згасає експоненційно. Під час лінійного вибігу поле обертається дедалі повільніше, змінюючи амплітуду, частоту й фазу ЕРС. Чим швидше спадає швидкість, тим швидше накопичується відставання кута поля від мережі.</p>
+        <p>Після замикання мережа прикладає свою напругу до обмоток, у яких ще діє залишкове поле. Взаємодія наявного поля й нового струму може створити великі струми та короткі додатні або гальмівні моменти. Прямий пуск починається зі стоянки й нульового потокозчеплення. Різниця векторів напруг у момент замикання впливає на початкову похідну струму. Пік залежить також від опорів, індуктивностей, стану ротора й розвитку процесу після замикання.</p>
+        <details open>
+          <summary>Рівняння та припущення</summary>
+          <ul class="equations">
+            <li>Швидкість на вибігу ω = ω₀ max(0, 1 − t / tв).</li>
+            <li>Потокозчеплення Ψₛ = Ψ₀ exp(−t / τᵣ) exp(jθ), де τᵣ = Lᵣ / Rᵣ ≈ 239 мс, dθ/dt = pω.</li>
+            <li>Залишкова ЕРС Uзал = dΨₛ/dt = (−1/τᵣ + jpω)Ψₛ. Початкова амплітуда дорівнює 86% мережевої, початкові напруги синфазні.</li>
+            <li>Після замикання dΨₛ/dt = Uмер − RₛIₛ, dΨᵣ/dt = −RᵣIᵣ + jpωΨᵣ. Струми визначає матриця індуктивностей статора й ротора.</li>
+            <li>Момент Tₑ = (3/2)p(ΨₛαIₛβ − ΨₛβIₛα), швидкість J·dω/dt = Tₑ − kω|ω|. Лінійні струми — різниці суміжних струмів обмоток Δ.</li>
+            <li>RMS = √(∫i² dt / T) за кожні 20 мс. У таблиці наведено максимум RMS серед трьох ліній.</li>
+          </ul>
+          <p>Задавання часу вибігу змінює стан у момент замикання. Після замикання застосовується спрощена електромеханічна модель з однаковими інерцією та характеристикою насоса для всіх сценаріїв. Точність обмежують відсутність магнітного насичення, втрат у сталі, імпедансу мережі, дуги та динаміки муфти.</p>
+        </details>
+        <details>
+          <summary>Параметри двигуна та джерела</summary>
+          <table>
+            <thead><tr><th scope="col">Походження</th><th scope="col">Параметри</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Паспортні</th><td>5,5 кВт, 400 В Δ, 50 Гц, 10,1 А, 2920 об/хв, 2 полюси, інерція ротора 0,00858 кг·м².</td></tr>
+              <tr><th scope="row">Схема з прототипу</th><td>Rₛ = 2,2 Ом, Rᵣ = 2,04 Ом, Lₘ = 0,4775 Гн, Lσₛ = Lσᵣ = 0,0102 Гн. Метод ідентифікації відсутній.</td></tr>
+              <tr><th scope="row">Розрахункові</th><td>Номінальний момент ≈ 17,99 Н·м, синхронна швидкість 3000 об/хв, стала згасання ≈ 239 мс.</td></tr>
+              <tr><th scope="row">Демонстраційні</th><td>Початкова ЕРС 86%, додаткова інерція 0,01 кг·м², k = 17,9867 / 305,7817² Н·м/(рад/с)², лінійний вибіг.</td></tr>
+            </tbody>
+          </table>
+          <p>Параметризацію та сценарії взято з наданого прототипу <code>engineering-tools-motor-reclose.html</code>. <a href="https://www.lafertaust.com.au/wp-content/uploads/2019/02/LAFERT-HIGH-EFFICIENCY.pdf">Каталог Lafert</a> · <a href="https://aalto-electric-drives.github.io/motulator/model/drive/induction_machine.html">Рівняння машини в motulator</a> · <a href="https://build.openmodelica.org/Documentation/Modelica.Electrical.Machines.Examples.InductionMachines.IMC_DOL.html">Приклад IMC_DOL</a>.</p>
+        </details>
+        <p class="note">Демонстратор призначений для навчання та якісного аналізу. Визначення допустимих режимів комутації реального обладнання потребує валідованої моделі установки та вимірювань.</p>
+      </div>
+    </section>
+  </main>
+  <script id="demo-bootstrap">
+    (() => {
+      const status = document.getElementById('startup-status');
+      if (location.protocol === 'file:') {
+        const offline = document.createElement('a');
+        offline.href = './dist/motor-reclose-offline.html';
+        offline.textContent = 'Відкрити автономний HTML із графіками';
+        status.replaceChildren(offline, '. Для вебверсії запустіть npm run dev.');
+        return;
+      }
+      status.textContent = 'Завантаження демонстратора…';
+      import('./src/theme.js').catch(error => console.error('Помилка завантаження теми', error));
+      import('./src/motor/view.js').then(() => {
+        document.getElementById('interactive-demo').hidden = false;
+        status.hidden = true;
+      }).catch(error => {
+        console.error('Помилка запуску демонстратора', error);
+        status.textContent = 'Не вдалося завантажити демонстратор. Оновіть сторінку. Для статичного розгортання перевірте, чи доступна вся збірка разом із каталогом src.';
+      });
+    })();
+  </script>
+</body>
+</html>

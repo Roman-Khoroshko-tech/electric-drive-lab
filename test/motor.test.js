@@ -1,0 +1,158 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  coastAt, duration, gridOmega, gridPeak, initialState, lineCurrents, parameters,
+  rated, simulate, slope, windingCurrents, wrapAngle,
+} from '../src/motor/model.js';
+
+function near(actual, expected, tolerance) {
+  assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} != ${expected} ± ${tolerance}`);
+}
+
+const phaseDifference = (t, coastTime) => gridOmega * t - coastAt(t, coastTime).voltageAngle;
+
+function opposedTime() {
+  let lower = 0.075;
+  let upper = 0.1;
+  for (let i = 0; i < 45; i++) {
+    const mid = (lower + upper) / 2;
+    if (phaseDifference(mid, 0.65) < Math.PI) lower = mid;
+    else upper = mid;
+  }
+  return (lower + upper) / 2;
+}
+
+test('Вибіг лінійний, а потокозчеплення згасає експоненційно', () => {
+  const half = coastAt(0.325, 0.65);
+  const initial = coastAt(0, 0.65);
+  near(half.rpm, 1460, 1e-10);
+  near(half.flux / initial.flux, Math.exp(-2.04 * 0.325 / 0.4877), 1e-12);
+  near(initial.peak / gridPeak, 0.86, 1e-12);
+  near(initial.voltageAngle, 0, 1e-12);
+  near(Math.abs(wrapAngle(phaseDifference(opposedTime(), 0.65))), Math.PI, 1e-10);
+  assert.equal(coastAt(0.65, 0.65).rpm, 0);
+  assert.equal(coastAt(0.9, 0.65).rpm, 0);
+});
+
+test('ЕРС є похідною потокозчеплення до, у момент і після зупинки', () => {
+  const components = time => {
+    const { flux, theta } = coastAt(time, 0.65);
+    return [flux * Math.cos(theta), flux * Math.sin(theta)];
+  };
+  for (const time of [0.03, 0.2, 0.65, 0.9]) {
+    const dt = 1e-7;
+    const plus = components(time + dt);
+    const minus = components(time - dt);
+    const state = coastAt(time, 0.65);
+    near((plus[0] - minus[0]) / (2 * dt), state.peak * Math.cos(state.voltageAngle), 1e-5);
+    near((plus[1] - minus[1]) / (2 * dt), state.peak * Math.sin(state.voltageAngle), 1e-5);
+  }
+});
+
+test('Перенесено потоки й швидкість за нульового струму статора перед замиканням', () => {
+  for (const t of [0, 0.2, 0.65, 0.8]) {
+    const state = initialState(t, 0.65, false);
+    const [a, b] = windingCurrents(state);
+    near(a, 0, 1e-12);
+    near(b, 0, 1e-12);
+    assert.equal(state[4], coastAt(t, 0.65).speed);
+  }
+  assert.deepEqual(initialState(0, 0.65, true), [0, 0, 0, 0, 0]);
+});
+
+test('Перетворення струмів Δ зберігає напрямки та нульову суму', () => {
+  assert.deepEqual(lineCurrents(2, 0).map(x => x + 0), [3, -3, 0]);
+  const [i1, i2, i3] = lineCurrents(0, 2 / Math.sqrt(3));
+  near(i1, 1, 1e-12);
+  near(i2, 1, 1e-12);
+  near(i3, -2, 1e-12);
+});
+
+test('Розмагнічений стан зберігає швидкість ротора та фазу джерела', () => {
+  const inputs = { coastTime: 5, closeTime: 4.503 };
+  const moving = simulate({ ...inputs, demagnetized: true });
+  const natural = simulate(inputs);
+  assert.deepEqual(moving.initial.slice(0, 4), [0, 0, 0, 0]);
+  assert.notEqual(natural.initial[0], 0);
+  near(moving.rpm[0], coastAt(inputs.closeTime, inputs.coastTime).rpm, 1e-10);
+  assert.ok(moving.rpm[0] > 0);
+  near(moving.configuration.gridPhase, gridOmega * inputs.closeTime, 1e-12);
+  assert.deepEqual(moving.current.map(values => values[0] + 0), [0, 0, 0]);
+  assert.equal(moving.torque[0], 0);
+});
+
+test('Миттєва потужність мережі дорівнює зміні енергії, втратам і потужності насоса', () => {
+  const state = [0.8, 1.2, 1.05, 1.1, 200];
+  const time = 0.003;
+  const phase = 0.2;
+  const [a, b, c, d] = windingCurrents(state);
+  const [da, db, dc, dd, dw] = slope(state, time, phase);
+  const w = state[4];
+  const angle = phase + gridOmega * time;
+  const source = 1.5 * gridPeak * (Math.cos(angle) * a + Math.sin(angle) * b);
+  const { statorResistance, rotorResistance, rotorInertia, loadInertia, pumpCoefficient } = parameters;
+  const copper = 1.5 * (statorResistance * (a ** 2 + b ** 2) + rotorResistance * (c ** 2 + d ** 2));
+  const magnetic = 1.5 * (a * da + b * db + c * dc + d * dd);
+  const kinetic = (rotorInertia + loadInertia) * w * dw;
+  near(source, copper + magnetic + kinetic + pumpCoefficient * Math.abs(w) ** 3, 1e-8);
+});
+
+test('Прямий пуск має фіксовану фазу, нульові початкові умови й метрики з відліків', () => {
+  const direct = simulate({ fromRest: true });
+  const reference = simulate({ fromRest: true, coastTime: 3, closeTime: 1.7 });
+  assert.deepEqual(direct.rms, reference.rms);
+  assert.deepEqual(direct.initial, [0, 0, 0, 0, 0]);
+  const steps = direct.configuration.stepsPerCycle;
+  for (const [cycle, rms] of direct.rms.entries()) {
+    const byLine = direct.current.map(samples => {
+      const segment = samples.slice(steps * cycle, steps * (cycle + 1) + 1);
+      const integral = segment.reduce((sum, value, i) => sum + value ** 2 *
+        (i === 0 || i === segment.length - 1 ? 0.5 : 1), 0);
+      return Math.sqrt(integral / steps);
+    });
+    near(rms, Math.max(...byLine), 1e-10);
+  }
+  near(direct.rpm.at(-1), 2920.1061, 0.01);
+  assert.equal(direct.peaks.maxTorque, direct.torque[Math.round(direct.peaks.maxTorqueTime / direct.step)]);
+  assert.equal(direct.peaks.minTorque, direct.torque[Math.round(direct.peaks.minTorqueTime / direct.step)]);
+});
+
+test('RK4 сходиться на типових і граничних сценаріях, без стрибка швидкості й небалансу ліній', () => {
+  const scenarios = [
+    { fromRest: true },
+    { coastTime: 0.03, closeTime: 0.02 },
+    { coastTime: 0.1, closeTime: 0.05 },
+    { coastTime: 0.1, closeTime: 0.2 },
+    { coastTime: 0.65, closeTime: 0 },
+    { coastTime: 0.65, closeTime: opposedTime() },
+    { coastTime: 0.65, closeTime: 0.2 },
+    { coastTime: 3, closeTime: 0.2 },
+    { coastTime: 3, closeTime: 3.7 },
+    { coastTime: 5, closeTime: 6.3 },
+  ];
+  for (const inputs of scenarios) {
+    const result = simulate(inputs);
+    const refined = simulate({ ...inputs, stepsPerCycle: 400 });
+    const firstRpm = inputs.fromRest ? 0 : coastAt(inputs.closeTime, inputs.coastTime).rpm;
+    near(result.rpm[0], firstRpm, 1e-10);
+    near((result.rpm.length - 1) * result.step, duration, 1e-10);
+    near(result.rpm.at(-1), result.rpm.at(-201), 0.1);
+    for (const [name, coarse] of Object.entries(result.peaks)) {
+      const tolerance = name.endsWith('Time') ? 0.0002 : Math.max(1, Math.abs(coarse)) * 0.005;
+      near(refined.peaks[name], coarse, tolerance);
+    }
+    result.rms.forEach((rms, i) => near(refined.rms[i], rms, rms * 0.005));
+    near(result.rpm.at(-1), refined.rpm.at(-1), rated.rpm * 0.005);
+    const [i1, i2, i3] = result.current;
+    for (const [i, value] of i1.entries()) near(value + i2[i] + i3[i], 0, 1e-10);
+    for (const values of [...result.current, result.torque, result.load, result.rpm]) {
+      assert.ok(values.every(Number.isFinite), JSON.stringify(inputs));
+    }
+  }
+});
+
+test('Розрахунок відхиляє некоректну конфігурацію', () => {
+  for (const options of [{ closeTime: -1 }, { coastTime: 0 }, { closeTime: NaN }, { stepsPerCycle: 0 }]) {
+    assert.throws(() => simulate(options), RangeError);
+  }
+});

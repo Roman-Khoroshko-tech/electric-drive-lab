@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Інтерактивні демонстратори електротехнічних та електромеханічних процесів.">
+  <title>Electric Drive Lab</title>
+  <link rel="stylesheet" href="./src/styles.css">
+  <script type="module" src="./src/theme.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">До основного вмісту</a>
+  <main id="main" class="shell">
+    <div class="intro">
+      <div class="intro-heading">
+        <h1>Electric Drive Lab</h1>
+        <button type="button" class="theme-toggle" aria-label="Темна тема" aria-pressed="false"><span aria-hidden="true">◐</span></button>
+      </div>
+      <p>Інтерактивні модулі про електричні машини та електропривод.</p>
+    </div>
+    <section id="catalog" aria-labelledby="catalog-title">
+      <h2 id="catalog-title">Модулі</h2>
+      <div class="catalog-card">
+        <a class="panel catalog-module" href="./motor-reclose.html" aria-labelledby="reclose-title" aria-describedby="reclose-summary">
+          <h3 id="reclose-title">Повторне включення асинхронного двигуна після вибігу</h3>
+          <p id="reclose-summary">Осцилограми напруг, фазовий зсув і порівняння з прямим пуском двигуна Lafert 5,5 кВт.</p>
+          <span class="catalog-arrow" aria-hidden="true">→</span>
+        </a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
+
