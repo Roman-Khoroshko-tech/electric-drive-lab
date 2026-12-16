@@ -57,7 +57,7 @@ async function connect(browser, profile) {
     try {
       return (await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split(/\s/)[0];
     } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
+      if (error.code !== 'ENOENT' && error.code !== 'EBUSY') throw error;
     }
   }, 'підключення до браузера');
   const endpoint = 'http://127.0.0.1:' + port + '/json/list';
@@ -149,8 +149,8 @@ function chartsPainted(colors) {
   });
 }
 
-async function compareResults(read, coastTime, closeTime) {
-  const moving = simulate({ coastTime, closeTime });
+async function compareResults(read, coastTime, closeTime, coastLaw = 'linear') {
+  const moving = simulate({ coastTime, closeTime, coastLaw });
   const direct = simulate({ fromRest: true, closeTime });
   const format = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 1 });
   const expected = moving.rms.flatMap((value, index) => [format.format(value), format.format(direct.rms[index])]);
@@ -243,6 +243,20 @@ async function checkWaveDrag({ send, read }) {
   await mouse('mouseMoved', 0.35, { buttons: 0 });
   assert.equal(await time(), initialTime, 'Рух без натискання змінив час замикання.');
 
+  await read(() => {
+    const results = document.getElementById('transient-results');
+    const status = document.getElementById('simulation-status');
+    const top = results.getBoundingClientRect().top + scrollY;
+    window.dragChecks = [];
+    const observer = new MutationObserver(() => {
+      if (results.getAttribute('aria-busy') === 'true') {
+        window.dragChecks.push(!status.getClientRects().length && results.checkVisibility({ visibilityProperty: true })
+          && Math.abs(results.getBoundingClientRect().top + scrollY - top) < 1);
+      }
+    });
+    observer.observe(results, { attributes: true, attributeFilter: ['aria-busy'] });
+    window.stopDragCheck = () => observer.disconnect();
+  });
   await mouse('mousePressed', 0.35, { button: 'left', buttons: 1, clickCount: 1 });
   const start = await time();
   assert.notEqual(start, initialTime);
@@ -258,6 +272,11 @@ async function checkWaveDrag({ send, read }) {
   await read(() => new Promise(resolve => requestAnimationFrame(resolve)));
   assert.equal(await time(), end, 'Курсор рухається після відпускання кнопки.');
   await until(() => read(ready), 'розрахунок після перетягування курсора');
+  const checks = await read(() => {
+    window.stopDragCheck();
+    return window.dragChecks;
+  });
+  assert.ok(checks.length && checks.every(Boolean), 'Під час перетягування графіки зникли або змістилися.');
 }
 
 function hasIconThemeControl() {
@@ -289,7 +308,7 @@ async function smokeTest(session, url, { interactive = false } = {}) {
     return counts.flat().every(count => count >= 20) ? counts : null;
   };
   const initialPixels = await until(painted, 'криві всіх 9 графіків');
-  await compareResults(read, 0.65, 0.2);
+  await compareResults(read, 0.65, 0.2, 'pump');
   const failedRequests = requests.filter(response => response.status >= 400);
   assert.deepEqual(failedRequests, []);
   const worker = await fetch(url + 'src/motor/worker.js');
@@ -309,6 +328,14 @@ async function smokeTest(session, url, { interactive = false } = {}) {
       document.querySelector(target).dispatchEvent(new KeyboardEvent('keydown', { key }));
     }, selector, value);
 
+    await click('[data-law="linear"]');
+    await until(() => read(ready), 'лінійний вибіг');
+    await compareResults(read, 0.65, 0.2);
+    await click('[data-law="pump"]');
+    await until(() => read(ready), 'насосний вибіг');
+    await compareResults(read, 0.65, 0.2, 'pump');
+    await click('[data-law="linear"]');
+    await until(() => read(ready), 'повернення до лінійного вибігу');
     for (const milliseconds of [100, 3000, 650]) {
       await click('[data-coast="' + milliseconds + '"]');
       await until(() => read(ready), 'сценарій вибігу');
@@ -425,8 +452,10 @@ async function checkOffline(session, directory) {
     const statuses = await read(() => ['startup-status', 'simulation-status'].map(id => document.getElementById(id)?.textContent));
     throw new Error([error.message, ...statuses, JSON.stringify(errors)].join('\n'), { cause: error });
   }
-  await compareResults(read, 0.65, 0.2);
+  await compareResults(read, 0.65, 0.2, 'pump');
   assert.equal(await read(hasIconThemeControl), true);
+  await read(() => document.querySelector('[data-law="linear"]').click());
+  await until(() => read(ready), 'лінійний режим автономного HTML');
   await read(() => document.querySelector('[data-coast="100"]').click());
   await until(() => read(ready), 'перерахунок після зміни сценарію в автономному HTML');
   await compareResults(read, 0.1, 0.2);

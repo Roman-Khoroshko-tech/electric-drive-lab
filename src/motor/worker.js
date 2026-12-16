@@ -1,8 +1,8 @@
 import { simulate } from './model.js';
 
-self.onmessage = ({ data: { id, coastTime, closeTime } }) => {
+self.onmessage = ({ data: { id, coastTime, coastLaw, closeTime } }) => {
   try {
-    const moving = simulate({ coastTime, closeTime });
+    const moving = simulate({ coastTime, coastLaw, closeTime });
     const direct = simulate({ fromRest: true, closeTime });
     self.postMessage({ id, moving, direct }, [...buffers(moving), ...buffers(direct)]);
   } catch (error) {

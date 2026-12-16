@@ -1,5 +1,5 @@
 import {
-  coastAt, duration, gridOmega, gridPeak, nominalTorque, phaseOffsets, rated, synchronousRpm, wrapAngle,
+  coastAt, closingVoltage, duration, gridOmega, gridPeak, nominalTorque, phaseOffsets, rated, synchronousRpm, wrapAngle,
 } from './model.js';
 import { axisBounds, bindCursor, drawPlot, drawVectors, palette, seriesFrom } from './charts.js';
 
@@ -20,6 +20,9 @@ const roundCloseTime = value => Math.round(value * 10000) / 10000;
 const degrees = value => number(wrapAngle(value) * 180 / Math.PI) + '°';
 const dash = [6, 4];
 const dot = [2, 4];
+let coastLaw = 'pump';
+const laws = [...document.querySelectorAll('[data-law]')];
+const coastSample = t => coastAt(t, coastTime, coastLaw);
 let coastTime = Number(coastInput.value) / 1000;
 let closeTime = Number(closeInput.value) / 1000;
 let horizon = Number(closeInput.max) / 1000;
@@ -79,7 +82,8 @@ function waveRange() {
 }
 
 function renderBefore(color) {
-  const coast = coastAt(closeTime, coastTime);
+  const startRpm = coastSample(0).rpm;
+  const coast = coastSample(closeTime);
   const gridAngle = gridOmega * closeTime;
   const visiblePhase = coast.peak >= 0.02 * gridPeak;
   const shift = visiblePhase ? degrees(gridAngle - coast.voltageAngle) : '—';
@@ -88,7 +92,10 @@ function renderBefore(color) {
   get('coast-value').textContent = ms(coastTime);
   get('close-value').textContent = ms(closeTime);
   get('coast-rpm').textContent = number(coast.rpm) + ' об/хв';
-  get('residual').textContent = number(coast.peak) + ' В пік · ' + number(100 * coast.peak / gridPeak) + '%';
+  const voltage = closingVoltage(coast, closeTime);
+  get('residual').textContent = number(voltage.residual) + ' В · ' + number(100 * coast.peak / gridPeak) + '%';
+  get('difference').textContent = number(voltage.difference) + ' В';
+  get('slope').textContent = number(voltage.windingSlope / 1000) + ' А/мс';
   get('phase-shift').textContent = shift;
   get('field-hz').textContent = number(coast.fieldHz) + ' Гц';
   get('switch-state').textContent = 'Розімкнено під час вибігу → замкнено через ' + ms(closeTime) + ' після відключення.';
@@ -97,8 +104,8 @@ function renderBefore(color) {
   drawPlot(get('coast-chart'), {
     xRange: [0, horizon], yRange: [0, 105], unit: '%', xLabel: 'Після відключення', formatX: ms, cursor: closeTime, color,
     series: [
-      { at: t => 100 * coastAt(t, coastTime).rpm / rated.rpm, color: color('speed') },
-      { at: t => 100 * coastAt(t, coastTime).peak / gridPeak, color: color('residual'), dash },
+      { at: t => 100 * coastSample(t).rpm / startRpm, color: color('speed') },
+      { at: t => 100 * coastSample(t).peak / gridPeak, color: color('residual'), dash },
     ],
   });
   const labels = phases.map((name, i) => ({ name, offset: phaseOffsets[i], color: color('phase-' + i) }));
@@ -111,7 +118,7 @@ function renderBefore(color) {
       series: [
         { color: phaseColor, at: t => gridPeak * Math.cos(gridOmega * t + offset), steps },
         { color: phaseColor, dash, steps, at: t => {
-          const state = coastAt(t, coastTime);
+          const state = coastSample(t);
           return state.peak * Math.cos(state.voltageAngle + offset);
         } },
       ],
@@ -161,12 +168,12 @@ function renderAfter(color) {
     xLabel: 'Відносно замикання', formatX: sec, eventTime: 0, color, cursor: postCursor,
     series: [
       reference(rated.rpm, dash), reference(synchronousRpm, dot),
-      { at: t => coastAt(t + speedStart, moving.configuration.coastTime).rpm, to: 0, color: color('speed'), dash },
+      { at: t => coastAt(t + speedStart, moving.configuration.coastTime, moving.configuration.coastLaw).rpm, to: 0, color: color('speed'), dash },
       ...speedSeries.map(series => ({ ...series, from: 0 })),
     ],
   });
   const speedReading = postCursor < 0
-    ? 'Вибіг ' + number(coastAt(postCursor + speedStart, moving.configuration.coastTime).rpm)
+    ? 'Вибіг ' + number(coastAt(postCursor + speedStart, moving.configuration.coastTime, moving.configuration.coastLaw).rpm)
     : 'Повторне ' + number(speedSeries[0].at(postCursor)) + ' · Прямий ' + number(speedSeries[1].at(postCursor));
   get('speed-readout').textContent = ms(postCursor) + ' · ' + speedReading + ' об/хв';
 }
@@ -191,7 +198,7 @@ function runLatest() {
       worker.addEventListener('messageerror', () => stopWorker('Не вдалося прочитати результати розрахунку. Змініть параметри, щоб повторити спробу.'));
     }
     activeRequest = requested;
-    worker.postMessage({ id: activeRequest, closeTime, coastTime });
+    worker.postMessage({ id: activeRequest, closeTime, coastTime, coastLaw });
     workerTimer = setTimeout(() => {
       stopWorker('Розрахунок не відповідає. Змініть параметри, щоб повторити спробу.');
     }, 15000);
@@ -285,7 +292,10 @@ function selectClose(t, { centerWave = true } = {}) {
 
 function changeCoast() {
   coastTime = Number(coastInput.value) / 1000;
-  const horizonMs = Math.max(400, Math.ceil(Number(coastInput.value) * 1.25 / 100) * 100);
+  get('linear-controls').hidden = coastLaw !== 'linear';
+  get('pump-note').hidden = coastLaw !== 'pump';
+  laws.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.law === coastLaw)));
+  const horizonMs = coastLaw === 'pump' ? 2000 : Math.max(400, Math.ceil(Number(coastInput.value) * 1.25 / 100) * 100);
   horizon = horizonMs / 1000;
   closeTime = Math.min(closeTime, horizon);
   waveStart = centeredWaveStart();
@@ -294,6 +304,10 @@ function changeCoast() {
   requestSimulation();
 }
 
+laws.forEach(button => button.addEventListener('click', () => {
+  coastLaw = button.dataset.law;
+  changeCoast();
+}));
 coastInput.addEventListener('input', changeCoast);
 closeInput.addEventListener('input', () => selectClose(Number(closeInput.value) / 1000));
 waveDurationInput.addEventListener('input', () => {

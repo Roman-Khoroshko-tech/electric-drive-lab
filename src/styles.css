@@ -128,7 +128,7 @@ input[type="range"] { display: block; width: 100%; margin: .5rem 0 .75rem; accen
 .section-heading { display: flex; align-items: baseline; gap: .5rem 1rem; flex-wrap: wrap; justify-content: space-between; margin-bottom: .65rem; }
 .section-heading h2 { margin-bottom: 0; }
 #simulation-status { margin: 0 0 .7rem; }
-#simulation-status:empty { display: none; }
+#simulation-status:not([data-error]) { display: none; }
 #simulation-status[data-error] { color: var(--text); font-weight: 650; }
 #transient-results { display: grid; gap: .9rem; }
 #transient-results[hidden] { display: none; }
@@ -151,6 +151,3 @@ summary { font-weight: 650; cursor: pointer; }
   th, td { padding-inline: .3rem; }
   .scheme-labels { font-size: .72rem; }
 }
-
-
-#transient-results[aria-busy="true"] { visibility: hidden; }

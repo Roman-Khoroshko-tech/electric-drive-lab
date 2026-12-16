@@ -27,21 +27,31 @@
       <h2 id="coast-title">Вибіг та момент замикання</h2>
       <div class="workbench">
         <div class="panel controls">
-          <label for="coast-time">Час вибігу до зупинки <output for="coast-time" id="coast-value">650 мс</output></label>
-          <input id="coast-time" type="range" min="30" max="5000" step="10" value="650">
-          <div class="segments" role="group" aria-label="Сценарії вибігу">
-            <button type="button" data-coast="100" aria-pressed="false">Швидкий</button>
-            <button type="button" data-coast="650" aria-pressed="true">Середній</button>
-            <button type="button" data-coast="3000" aria-pressed="false">Тривалий</button>
+          <div class="segments" role="group" aria-label="Закон вибігу">
+            <button type="button" data-law="pump" aria-pressed="true">Насосний</button>
+            <button type="button" data-law="linear" aria-pressed="false">Лінійний</button>
+          </div>
+          <p id="pump-note" class="hint">Вибіг з усталеного режиму під дією насоса. Швидкість спадає асимптотично.</p>
+          <div id="linear-controls" hidden>
+            <label for="coast-time">Час вибігу до зупинки <output for="coast-time" id="coast-value">650 мс</output></label>
+            <input id="coast-time" type="range" min="30" max="5000" step="10" value="650">
+            <div class="segments" role="group" aria-label="Сценарії вибігу">
+              <button type="button" data-coast="100" aria-pressed="false">Швидкий</button>
+              <button type="button" data-coast="650" aria-pressed="true">Середній</button>
+              <button type="button" data-coast="3000" aria-pressed="false">Тривалий</button>
+            </div>
           </div>
           <label for="close-time">Замикання після відключення <output for="close-time" id="close-value">200 мс</output></label>
-          <input id="close-time" type="range" min="0" max="900" step="0.1" value="200">
+          <input id="close-time" type="range" min="0" max="2000" step="0.1" value="200">
           <dl class="readouts">
             <div><dt>Швидкість</dt><dd id="coast-rpm">—</dd></div>
             <div><dt>Залишкова ЕРС</dt><dd id="residual">—</dd></div>
             <div><dt>Зсув напруг</dt><dd id="phase-shift">—</dd></div>
+            <div><dt>Різниця векторів |ΔU|</dt><dd id="difference">—</dd></div>
+            <div><dt>Початкове |dIₛ/dt|</dt><dd id="slope">—</dd></div>
             <div><dt>Обертання поля</dt><dd id="field-hz">—</dd></div>
           </dl>
+          <p class="hint">Напруги наведено як амплітуду міжфазного вектора, поділену на √2. Мережа — 400 В. Похідна стосується вектора струму обмоток Δ.</p>
         </div>
         <div class="panel plot-panel">
           <h3>Швидкість і згасання ЕРС</h3>
@@ -91,7 +101,7 @@
           <button type="button" data-window="2" aria-pressed="false">2 с</button>
         </div>
       </div>
-      <p id="simulation-status" class="hint" role="status">Підготовка розрахунку…</p>
+      <p id="simulation-status" class="hint" role="status"></p>
       <div id="transient-results" aria-busy="true" hidden>
         <div class="panel plot-panel">
           <h3>Лінійні струми</h3>
@@ -161,14 +171,15 @@
 
       <div class="panel">
         <h3>Від вибігу до повторного включення</h3>
-        <p>Після переривання струму магнітне поле ротора ще зчеплене з обмотками статора й наводить міжфазну напругу. Потокозчеплення згасає експоненційно. Під час лінійного вибігу поле обертається дедалі повільніше, змінюючи амплітуду, частоту й фазу ЕРС. Чим швидше спадає швидкість, тим швидше накопичується відставання кута поля від мережі.</p>
+        <p>Після переривання струму магнітне поле ротора ще зчеплене з обмотками статора й наводить міжфазну напругу. Потокозчеплення згасає експоненційно. Під час вибігу поле обертається дедалі повільніше, змінюючи амплітуду, частоту й фазу ЕРС. Чим швидше спадає швидкість, тим швидше накопичується відставання кута поля від мережі.</p>
         <p>Після замикання мережа прикладає свою напругу до обмоток, у яких ще діє залишкове поле. Взаємодія наявного поля й нового струму може створити великі струми та короткі додатні або гальмівні моменти. Прямий пуск починається зі стоянки й нульового потокозчеплення. Різниця векторів напруг у момент замикання впливає на початкову похідну струму. Пік залежить також від опорів, індуктивностей, стану ротора й розвитку процесу після замикання.</p>
         <details open>
           <summary>Рівняння та припущення</summary>
           <ul class="equations">
-            <li>Швидкість на вибігу ω = ω₀ max(0, 1 − t / tв).</li>
+            <li>Насосний вибіг починається з балансу моментів біля 2920 об/хв. Приймаємо швидке гасіння струму статора зі збереженням потоку ротора. Швидкість ω = ω₀/(1 + kω₀t/J). Для лінійного вибігу ω = ω₀ max(0, 1 − t / tв).</li>
+            <li>Початкове |dIₛ/dt| = √2 |ΔU| / (Lₛ − Lₘ²/Lᵣ). У протифазі модулі напруг додаються, у синфазі береться модуль різниці. Пік і RMS залежать також від подальшої зміни потоку та швидкості.</li>
             <li>Потокозчеплення Ψₛ = Ψ₀ exp(−t / τᵣ) exp(jθ), де τᵣ = Lᵣ / Rᵣ ≈ 239 мс, dθ/dt = pω.</li>
-            <li>Залишкова ЕРС Uзал = dΨₛ/dt = (−1/τᵣ + jpω)Ψₛ. Початкова амплітуда дорівнює 86% мережевої, початкові напруги синфазні.</li>
+            <li>Залишкова ЕРС Uзал = dΨₛ/dt = (−1/τᵣ + jpω)Ψₛ. У насосному режимі початкова ЕРС розрахована з потоку ротора. У лінійному задано 86% мережевої, синфазно.</li>
             <li>Після замикання dΨₛ/dt = Uмер − RₛIₛ, dΨᵣ/dt = −RᵣIᵣ + jpωΨᵣ. Струми визначає матриця індуктивностей статора й ротора.</li>
             <li>Момент Tₑ = (3/2)p(ΨₛαIₛβ − ΨₛβIₛα), швидкість J·dω/dt = Tₑ − kω|ω|. Лінійні струми — різниці суміжних струмів обмоток Δ.</li>
             <li>RMS = √(∫i² dt / T) за кожні 20 мс. У таблиці наведено максимум RMS серед трьох ліній.</li>
@@ -183,7 +194,7 @@
               <tr><th scope="row">Паспортні</th><td>5,5 кВт, 400 В Δ, 50 Гц, 10,1 А, 2920 об/хв, 2 полюси, інерція ротора 0,00858 кг·м².</td></tr>
               <tr><th scope="row">Схема з прототипу</th><td>Rₛ = 2,2 Ом, Rᵣ = 2,04 Ом, Lₘ = 0,4775 Гн, Lσₛ = Lσᵣ = 0,0102 Гн. Метод ідентифікації відсутній.</td></tr>
               <tr><th scope="row">Розрахункові</th><td>Номінальний момент ≈ 17,99 Н·м, синхронна швидкість 3000 об/хв, стала згасання ≈ 239 мс.</td></tr>
-              <tr><th scope="row">Демонстраційні</th><td>Початкова ЕРС 86%, додаткова інерція 0,01 кг·м², k = 17,9867 / 305,7817² Н·м/(рад/с)², лінійний вибіг.</td></tr>
+              <tr><th scope="row">Демонстраційні</th><td>Додаткова інерція 0,01 кг·м², k = 17,9867 / 305,7817² Н·м/(рад/с)². Лише для лінійного вибігу задано початкову ЕРС 86%.</td></tr>
             </tbody>
           </table>
           <p>Параметризацію та сценарії взято з наданого прототипу <code>engineering-tools-motor-reclose.html</code>. <a href="https://www.lafertaust.com.au/wp-content/uploads/2019/02/LAFERT-HIGH-EFFICIENCY.pdf">Каталог Lafert</a> · <a href="https://aalto-electric-drives.github.io/motulator/model/drive/induction_machine.html">Рівняння машини в motulator</a> · <a href="https://build.openmodelica.org/Documentation/Modelica.Electrical.Machines.Examples.InductionMachines.IMC_DOL.html">Приклад IMC_DOL</a>.</p>

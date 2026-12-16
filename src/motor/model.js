@@ -1,4 +1,4 @@
-export const modelVersion = 'lafert-motor-reclose/3';
+export const modelVersion = 'lafert-motor-reclose/4';
 export const rated = Object.freeze({ power: 5500, voltage: 400, frequency: 50, current: 10.1, rpm: 2920, polePairs: 1 });
 export const parameters = Object.freeze({
   statorResistance: 2.2,
@@ -31,20 +31,74 @@ const initialFlux = gridPeak * parameters.residualFraction / Math.hypot(polePair
 export const phaseOffsets = [0, -2 * Math.PI / 3, 2 * Math.PI / 3];
 export const wrapAngle = angle => ((angle + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
 
-export function coastAt(time, coastTime) {
+// Steady-state phasors and fast current interruption, see verification/PUMP.md.
+function pumpOpening() {
+  const M = magnetizingInductance, Lr = rotorInductance, Rr = rotorResistance;
+  function steady(speed) {
+    const slip = gridOmega - polePairs * speed;
+    const b = -slip * M * Rr / (Rr ** 2 + (slip * Lr) ** 2);
+    const a = b * slip * Lr / Rr;
+    const re = statorResistance - gridOmega * M * b;
+    const im = gridOmega * (statorInductance + M * a);
+    const ix = gridPeak * re / (re ** 2 + im ** 2);
+    const iy = -ix * im / re;
+    return {
+      imbalance: pumpCoefficient * speed ** 2 + 1.5 * polePairs * M * b * (ix ** 2 + iy ** 2),
+      rx: (M + Lr * a) * ix - Lr * b * iy,
+      ry: (M + Lr * a) * iy + Lr * b * ix,
+    };
+  }
+  let hi = gridOmega / polePairs, lo = 0.95 * hi;
+  if (!(steady(lo).imbalance < 0 && steady(hi).imbalance > 0)) {
+    throw new RangeError('Не знайдено робочої точки насоса поблизу синхронної швидкості.');
+  }
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    if (steady(mid).imbalance < 0) lo = mid;
+    else hi = mid;
+  }
+  const { rx, ry } = steady(hi);
+  return {
+    speed: hi, tau: (rotorInertia + loadInertia) / (pumpCoefficient * hi),
+    theta: Math.atan2(ry, rx), flux: M / Lr * Math.hypot(rx, ry),
+  };
+}
+
+const opening = pumpOpening();
+
+export function coastAt(time, coastTime, coastLaw = 'linear') {
+  if (coastLaw === 'pump') {
+    const speed = opening.speed / (1 + time / opening.tau);
+    const theta = opening.theta + polePairs * opening.speed * opening.tau * Math.log1p(time / opening.tau);
+    return openCircuit(time, speed, theta, opening.flux);
+  }
+  if (coastLaw !== 'linear') throw new RangeError('Невідомий закон вибігу.');
   const movingTime = Math.min(time, coastTime);
   const speed = nominalSpeed * Math.max(0, 1 - time / coastTime);
-  const fieldSpeed = polePairs * speed;
   const theta = initialPhase + polePairs * nominalSpeed * (movingTime - movingTime ** 2 / (2 * coastTime));
-  const flux = initialFlux * Math.exp(-decay * time);
+  return openCircuit(time, speed, theta, initialFlux);
+}
+
+function openCircuit(time, speed, theta, flux0) {
+  const fieldSpeed = polePairs * speed;
+  const flux = flux0 * Math.exp(-decay * time);
   const peak = flux * Math.hypot(fieldSpeed, decay);
   const voltageAngle = theta + Math.atan2(fieldSpeed, -decay);
   return { speed, rpm: speed * rpmPerRad, fieldHz: fieldSpeed / (2 * Math.PI), theta, flux, peak, voltageAngle };
 }
 
-export function initialState(closeTime, coastTime, fromRest) {
+export function closingVoltage(coast, time) {
+  const shift = gridOmega * time - coast.voltageAngle;
+  const difference = Math.hypot(gridPeak - coast.peak * Math.cos(shift), coast.peak * Math.sin(shift));
+  return {
+    residual: coast.peak / Math.SQRT2, difference: difference / Math.SQRT2,
+    windingSlope: difference * rotorInductance / determinant,
+  };
+}
+
+export function initialState(closeTime, coastTime, fromRest, coastLaw = 'linear') {
   if (fromRest) return [0, 0, 0, 0, 0];
-  const { flux, theta, speed } = coastAt(closeTime, coastTime);
+  const { flux, theta, speed } = coastAt(closeTime, coastTime, coastLaw);
   const x = flux * Math.cos(theta);
   const y = flux * Math.sin(theta);
   const ratio = rotorInductance / magnetizingInductance;
@@ -89,9 +143,9 @@ function advance(state, t, h, phase) {
   return state.map((value, i) => value + h * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]) / 6);
 }
 
-export function simulate({ closeTime = 0, coastTime = 0.65, fromRest = false, demagnetized = false, stepsPerCycle = 200 } = {}) {
+export function simulate({ closeTime = 0, coastTime = 0.65, coastLaw = 'linear', fromRest = false, demagnetized = false, stepsPerCycle = 200 } = {}) {
   if (!Number.isFinite(closeTime) || closeTime < 0 || !Number.isFinite(coastTime) || coastTime <= 0 ||
-      typeof demagnetized !== 'boolean' ||
+      !['linear', 'pump'].includes(coastLaw) || typeof demagnetized !== 'boolean' ||
       !Number.isInteger(stepsPerCycle) || stepsPerCycle <= 0) {
     throw new RangeError('Некоректні параметри перехідного процесу.');
   }
@@ -105,7 +159,7 @@ export function simulate({ closeTime = 0, coastTime = 0.65, fromRest = false, de
   const rpm = new Float64Array(count);
   const squared = Array.from({ length: 3 }, () => [0, 0, 0]);
   const peaks = { current: 0, currentTime: 0, minTorque: 0, maxTorque: 0, minTorqueTime: 0, maxTorqueTime: 0 };
-  const initial = initialState(closeTime, coastTime, fromRest);
+  const initial = initialState(closeTime, coastTime, fromRest, coastLaw);
   if (demagnetized) initial.fill(0, 0, 4);
   let state = initial;
 
@@ -146,7 +200,7 @@ export function simulate({ closeTime = 0, coastTime = 0.65, fromRest = false, de
   }
   const rmsByLine = squared.map(cycle => cycle.map(sum => Math.sqrt(sum / stepsPerCycle)));
   return {
-    configuration: { modelVersion, solver: 'RK4/1', closeTime, coastTime, fromRest, demagnetized, gridPhase, stepsPerCycle, step, duration },
+    configuration: { modelVersion, solver: 'RK4/1', closeTime, coastTime, coastLaw, fromRest, demagnetized, gridPhase, stepsPerCycle, step, duration },
     initial, step, current, torque, load, rpm, peaks, rmsByLine,
     rms: rmsByLine.map(cycle => Math.max(...cycle)),
   };
