@@ -205,7 +205,7 @@ function requestSimulation() {
   requested++;
   results.setAttribute('aria-busy', 'true');
   delete status.dataset.error;
-  status.textContent = 'Обчислення перехідного процесу…';
+  status.textContent = '';
   scheduleRender();
   runLatest();
 }
