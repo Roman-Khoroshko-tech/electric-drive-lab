@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Повторне включення двигуна · Electric Drive Lab</title>
   <link rel="stylesheet" href="./src/styles.css">
+  <style>
+    #simulation-status:not([data-error]) { display: none; }
+  </style>
 </head>
 <body>
   <a class="skip" href="#main">До основного вмісту</a>
@@ -204,7 +207,7 @@
       }
       status.textContent = 'Завантаження демонстратора…';
       import('./src/theme.js').catch(error => console.error('Помилка завантаження теми', error));
-      import('./src/motor/view.js').then(() => {
+      import('./src/motor/view.js?v=20261216-status').then(() => {
         document.getElementById('interactive-demo').hidden = false;
         status.hidden = true;
       }).catch(error => {
