@@ -97,10 +97,10 @@ test('Миттєва потужність мережі дорівнює змін
   near(source, copper + magnetic + kinetic + pumpCoefficient * Math.abs(w) ** 3, 1e-8);
 });
 
-test('Прямий пуск має фіксовану фазу, нульові початкові умови й метрики з відліків', () => {
+test('Прямий пуск за цілої кількості періодів має ту саму фазу, нульові початкові умови й метрики з відліків', () => {
   const direct = simulate({ fromRest: true });
   const reference = simulate({ fromRest: true, coastTime: 3, closeTime: 1.7 });
-  assert.deepEqual(direct.rms, reference.rms);
+  direct.rms.forEach((value, i) => near(value, reference.rms[i], 1e-9));
   assert.deepEqual(direct.initial, [0, 0, 0, 0, 0]);
   const steps = direct.configuration.stepsPerCycle;
   for (const [cycle, rms] of direct.rms.entries()) {
@@ -124,6 +124,7 @@ test('RK4 сходиться на типових і граничних сцен�
     { coastTime: 0.1, closeTime: 0.05 },
     { coastTime: 0.1, closeTime: 0.2 },
     { coastTime: 0.65, closeTime: 0 },
+    { coastTime: 0.65, closeTime: 0.0876 },
     { coastTime: 0.65, closeTime: opposedTime() },
     { coastTime: 0.65, closeTime: 0.2 },
     { coastTime: 3, closeTime: 0.2 },
@@ -155,4 +156,38 @@ test('Розрахунок відхиляє некоректну конфігу�
   for (const options of [{ closeTime: -1 }, { coastTime: 0 }, { closeTime: NaN }, { stepsPerCycle: 0 }]) {
     assert.throws(() => simulate(options), RangeError);
   }
+});
+
+test('Прямий пуск має ту саму фазу, що й повторне включення, незалежно від залишкового поля', () => {
+  const closeTime = 0.495;
+  const moving = simulate({ closeTime });
+  const direct = simulate({ fromRest: true, closeTime });
+  const stopped = simulate({ coastTime: 0.1, closeTime, demagnetized: true });
+  assert.equal(direct.configuration.gridPhase, moving.configuration.gridPhase);
+  assert.deepEqual(stopped.current, direct.current);
+  near(direct.peaks.current, 145.58881, 0.001);
+  assert.ok(moving.peaks.current > direct.peaks.current);
+  assert.ok(moving.peaks.current < simulate({ fromRest: true }).peaks.current);
+});
+
+test('У протифазі пік може перевищити прямий пуск навіть за меншого RMS першого періоду', () => {
+  for (const [closeTime, largerRms] of [[opposedTime(), true], [0.1832103, false]]) {
+    near(Math.abs(wrapAngle(phaseDifference(closeTime, 0.65))), Math.PI, 1e-6);
+    const moving = simulate({ closeTime });
+    const direct = simulate({ fromRest: true, closeTime });
+    assert.ok(moving.peaks.current > direct.peaks.current);
+    assert.equal(moving.rms[0] > direct.rms[0], largerRms);
+    if (largerRms) {
+      near(moving.peaks.current, 205.00221, 0.001);
+      near(direct.peaks.current, 148.76458, 0.001);
+    }
+  }
+});
+
+test('Між відліками 100 мкс є локальний пік, який відтворюється на 50 та 25 мкс', () => {
+  const [coarse, medium, fine] = [200, 400, 800].map(stepsPerCycle => simulate({ closeTime: 0.091, stepsPerCycle }));
+  near(fine.peaks.currentTime, 0.00705, 1e-12);
+  near(fine.peaks.current, Math.abs(fine.current[2][282]), 1e-9);
+  near(medium.peaks.current, fine.peaks.current, 1e-6);
+  near(fine.peaks.current - coarse.peaks.current, 0.01325, 0.0001);
 });

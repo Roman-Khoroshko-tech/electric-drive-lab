@@ -152,3 +152,5 @@ summary { font-weight: 650; cursor: pointer; }
   .scheme-labels { font-size: .72rem; }
 }
 
+
+#transient-results[aria-busy="true"] { visibility: hidden; }

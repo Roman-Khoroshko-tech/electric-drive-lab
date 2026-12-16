@@ -34,7 +34,7 @@ npm run preview
 
 - `npm test` перевіряє математичну модель.
 - `npm run test:browser` перевіряє дані, криві Canvas і типові відмови в Chromium. За потреби задайте шлях до Edge або Chrome у змінній `LAB_BROWSER`.
-- `npm run verify:openmodelica` зіставляє шість сценаріїв із незалежною моделлю MSL 4.1.0. Компілятор `omc` має бути в `PATH` або заданий через `LAB_OMC`. Щоб указати локальний каталог бібліотек Modelica, використайте `LAB_MSL`.
+- `npm run verify:openmodelica` зіставляє дев’ять сценаріїв із незалежною моделлю MSL 4.1.0. Компілятор `omc` має бути в `PATH` або заданий через `LAB_OMC`. Щоб указати локальний каталог бібліотек Modelica, використайте `LAB_MSL`.
 
 ## Документація
 
@@ -45,5 +45,6 @@ npm run preview
 - [Інтеграція Engineering Tools UI Kit](docs/architecture/UI_INTEGRATION.md)
 - [Модель повторного включення](docs/models/MOTOR_RECLOSE.md)
 - [Звіт про перевірки демонстратора](docs/verification/MOTOR_RECLOSE_REPORT.md)
+- [Аудит повторного включення, таблиці й графіки](docs/verification/RECLOSE_AUDIT.md)
 - [План верифікації та валідації](docs/verification/VERIFICATION_PLAN.md)
 - [Стандарт документування фізичних моделей](docs/models/MODEL_DOCUMENTATION_STANDARD.md)

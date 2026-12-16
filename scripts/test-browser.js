@@ -151,11 +151,15 @@ function chartsPainted(colors) {
 
 async function compareResults(read, coastTime, closeTime) {
   const moving = simulate({ coastTime, closeTime });
-  const direct = simulate({ fromRest: true });
+  const direct = simulate({ fromRest: true, closeTime });
   const format = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 1 });
   const expected = moving.rms.flatMap((value, index) => [format.format(value), format.format(direct.rms[index])]);
   const actual = await read(() => [...document.querySelectorAll('#rms-table td')].map(cell => cell.textContent));
   assert.deepEqual(actual, expected);
+  const peaks = await read(() => [...document.querySelectorAll('#peaks-table tbody tr:first-child td')]
+    .map(cell => cell.textContent));
+  assert.deepEqual(peaks, [moving, direct].map(({ peaks }) =>
+    format.format(peaks.current) + ' · ' + format.format(peaks.currentTime * 1000) + ' мс'));
 }
 
 async function checkWaveSelection(read) {
@@ -344,7 +348,7 @@ async function smokeTest(session, url, { interactive = false } = {}) {
     }
     await key('#current-moving', 'Home');
     await key('#current-moving', 'ArrowRight');
-    const direct = simulate({ fromRest: true });
+    const direct = simulate({ fromRest: true, closeTime: 0.9 });
     const format = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 1 });
     const readings = direct.current.map((line, i) => 'L' + (i + 1) + ' ' + format.format(line[10]) + ' А');
     const expected = ['1 мс', ...readings].join(' · ');

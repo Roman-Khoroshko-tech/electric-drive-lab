@@ -1,4 +1,4 @@
-export const modelVersion = 'lafert-motor-reclose/2';
+export const modelVersion = 'lafert-motor-reclose/3';
 export const rated = Object.freeze({ power: 5500, voltage: 400, frequency: 50, current: 10.1, rpm: 2920, polePairs: 1 });
 export const parameters = Object.freeze({
   statorResistance: 2.2,
@@ -98,13 +98,13 @@ export function simulate({ closeTime = 0, coastTime = 0.65, fromRest = false, de
 
   const step = 1 / (rated.frequency * stepsPerCycle);
   const count = duration * rated.frequency * stepsPerCycle + 1;
-  const gridPhase = fromRest ? 0 : gridOmega * closeTime;
+  const gridPhase = gridOmega * closeTime;
   const current = Array.from({ length: 3 }, () => new Float64Array(count));
   const torque = new Float64Array(count);
   const load = new Float64Array(count);
   const rpm = new Float64Array(count);
   const squared = Array.from({ length: 3 }, () => [0, 0, 0]);
-  const peaks = { current: 0, minTorque: 0, maxTorque: 0, minTorqueTime: 0, maxTorqueTime: 0 };
+  const peaks = { current: 0, currentTime: 0, minTorque: 0, maxTorque: 0, minTorqueTime: 0, maxTorqueTime: 0 };
   const initial = initialState(closeTime, coastTime, fromRest);
   if (demagnetized) initial.fill(0, 0, 4);
   let state = initial;
@@ -134,7 +134,10 @@ export function simulate({ closeTime = 0, coastTime = 0.65, fromRest = false, de
     currents.forEach((value, line) => {
       const series = current[line];
       series[i] = value;
-      peaks.current = Math.max(peaks.current, Math.abs(value));
+      if (Math.abs(value) > peaks.current) {
+        peaks.current = Math.abs(value);
+        peaks.currentTime = t;
+      }
       if (cycle >= 0 && cycle < squared.length) {
         squared[cycle][line] += (series[i - 1] ** 2 + value ** 2) / 2;
       }

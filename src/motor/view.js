@@ -231,22 +231,21 @@ function validResult(result) {
       !Array.isArray(result.current) || result.current.length !== 3 ||
       !Array.isArray(result.rms) || result.rms.length !== 3 || !result.rms.every(Number.isFinite)) return false;
   const count = Math.round(duration / result.step) + 1;
-  const { current: peak, minTorque, maxTorque, minTorqueTime, maxTorqueTime } = result.peaks ?? {};
-  return [peak, minTorque, maxTorque, minTorqueTime, maxTorqueTime].every(Number.isFinite) &&
+  const { current: peak, currentTime, minTorque, maxTorque, minTorqueTime, maxTorqueTime } = result.peaks ?? {};
+  return [peak, currentTime, minTorque, maxTorque, minTorqueTime, maxTorqueTime].every(Number.isFinite) &&
     [...result.current, result.torque, result.load, result.rpm].every(values =>
       values instanceof Float64Array && values.length === count && values.every(Number.isFinite));
 }
 
 function receiveResult({ data }) {
   if (!data || data.id !== activeRequest ||
-      (data.direct !== undefined && !validResult(data.direct)) ||
-      (!data.error && (!validResult(data.moving) || (!data.direct && !direct)))) {
+      (!data.error && (!validResult(data.moving) || !validResult(data.direct) ||
+        data.moving.configuration.gridPhase !== data.direct.configuration.gridPhase))) {
     stopWorker('Фоновий розрахунок повернув неповні дані. Змініть параметри, щоб повторити спробу.');
     return;
   }
   clearTimeout(workerTimer);
   activeRequest = undefined;
-  if (data.direct) direct = data.direct;
   if (data.id !== requested) {
     runLatest();
     return;
@@ -255,6 +254,7 @@ function receiveResult({ data }) {
     showError('Помилка розрахунку. ' + data.error);
     return;
   }
+  direct = data.direct;
   moving = data.moving;
   postCursor = Math.max(-moving.configuration.closeTime, postCursor);
   limits = {
@@ -264,7 +264,7 @@ function receiveResult({ data }) {
   };
   [moving, direct].forEach((result, i) => {
     rmsRows.forEach((row, j) => { row[i].textContent = number(result.rms[j]); });
-    peakRows[0][i].textContent = number(result.peaks.current);
+    peakRows[0][i].textContent = number(result.peaks.current) + ' · ' + ms(result.peaks.currentTime);
     peakRows[1][i].textContent = number(result.peaks.maxTorque) + ' · ' + ms(result.peaks.maxTorqueTime);
     peakRows[2][i].textContent = number(result.peaks.minTorque) + ' · ' + ms(result.peaks.minTorqueTime);
   });

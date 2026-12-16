@@ -1,10 +1,18 @@
 model LafertReclose
   import SI = Modelica.Units.SI;
   constant Real pi = Modelica.Constants.pi;
-  parameter SI.Angle gridPhase = 0;
-  parameter SI.AngularVelocity speed0 = 0;
-  parameter SI.MagneticFlux fluxAlpha0 = 0 "Stator flux linkage at closure";
-  parameter SI.MagneticFlux fluxBeta0 = 0;
+  parameter SI.Time coastTime = 0.65;
+  parameter SI.Time closeTime = 0;
+  parameter Boolean fromRest = false;
+  parameter Boolean demagnetized = false;
+  final parameter SI.Angle gridPhase = 100*pi*closeTime;
+  final parameter SI.AngularVelocity ratedSpeed = 2920*pi/30;
+  final parameter SI.AngularVelocity speed0 =
+    if fromRest then 0 else ratedSpeed*max(0, 1-closeTime/coastTime);
+  final parameter SI.Angle gamma = min(closeTime, coastTime)*(ratedSpeed+speed0)/2;
+  final parameter SI.Frequency decay = motor.Rr/(motor.Lm+motor.Lrsigma);
+  final parameter Real scale(unit="A.s") = if fromRest or demagnetized then 0 else
+    0.86*400*sqrt(2)*exp(-decay*closeTime)/(motor.Lm*(decay^2+ratedSpeed^2));
 
   Modelica.Electrical.Polyphase.Sources.SineVoltage source(
     V=fill(400*sqrt(2/3), 3), f=fill(50, 3),
@@ -35,7 +43,8 @@ model LafertReclose
 
 initial equation
   motor.is = zeros(3);
-  motor.ir = {fluxAlpha0, fluxBeta0}/motor.Lm;
+  motor.ir = scale*{ratedSpeed*sin(gamma)-decay*cos(gamma),
+                    -ratedSpeed*cos(gamma)-decay*sin(gamma)};
 
 equation
   connect(source.plug_n, star.plug_p);

@@ -3,26 +3,18 @@ import { execFileSync } from 'node:child_process';
 import { copyFile, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { coastAt, gridOmega, gridPeak, simulate, wrapAngle } from '../../src/motor/model.js';
+import { coastAt, gridPeak, simulate, wrapAngle } from '../../src/motor/model.js';
 
-function phaseAt(time) {
-  return gridOmega * time - coastAt(time, 0.65).voltageAngle;
-}
-
-function atPhase(target, low, high) {
-  assert.ok(phaseAt(low) < target && target < phaseAt(high));
-  for (let i = 0; i < 45; i++) {
-    const middle = (low + high) / 2;
-    if (phaseAt(middle) < target) low = middle;
-    else high = middle;
-  }
-  return (low + high) / 2;
-}
+const inPhase = 0.14664968111241009;
+const oppositePhase = 0.09916940680973609;
 
 const scenarios = {
   direct: { fromRest: true },
-  in_phase: { coastTime: 0.65, closeTime: atPhase(2 * Math.PI, 0.125, 0.15) },
-  opposite_phase: { coastTime: 0.65, closeTime: atPhase(Math.PI, 0.075, 0.1) },
+  direct_in: { fromRest: true, closeTime: inPhase },
+  direct_opposite: { fromRest: true, closeTime: oppositePhase },
+  direct_moving_phase: { fromRest: true, closeTime: 4.503 },
+  in_phase: { coastTime: 0.65, closeTime: inPhase },
+  opposite_phase: { coastTime: 0.65, closeTime: oppositePhase },
   extinct_moving: { coastTime: 5, closeTime: 4.503, demagnetized: true },
   low_residual_moving: { coastTime: 5, closeTime: 4.503 },
   after_stop: { coastTime: 0.1, closeTime: 0.2 },
@@ -95,10 +87,8 @@ try {
   const results = Object.fromEntries(Object.entries(scenarios).map(([id, config]) => [id, simulate(config)]));
   await copyFile(new URL('./LafertReclose.mo', import.meta.url), path.join(work, 'LafertReclose.mo'));
   const variables = [...signals, ...initialSignals].join('|');
-  const simulations = Object.entries(results).map(([id, result]) => {
-    const [fluxAlpha0, fluxBeta0, , , speed0] = result.initial;
-    const gridPhase = wrapAngle(result.configuration.gridPhase);
-    const override = Object.entries({ fluxAlpha0, fluxBeta0, speed0, gridPhase })
+  const simulations = Object.entries(scenarios).map(([id, config]) => {
+    const override = Object.entries(config)
       .map(([key, value]) => key + '=' + value).join(',');
     return 'simulate(LafertReclose, stopTime=2, numberOfIntervals=20000, tolerance=1e-11, ' +
       'method="dassl", outputFormat="csv", variableFilter="' + variables +
@@ -141,6 +131,8 @@ try {
 
     const half = asSignals(simulate({ ...config, stepsPerCycle: 400 }));
     const quarter = asSignals(simulate({ ...config, stepsPerCycle: 800 }));
+    const peaksByStep = [jsMetrics.peakCurrent, metrics(half, 400).peakCurrent, metrics(quarter, 800).peakCurrent];
+    assert.ok(Math.abs(peaksByStep[0] - peaksByStep[2]) < 0.01, id + ' sampled peaks ' + peaksByStep);
     const coarseDifference = maximumDifference(js, half);
     const fineDifference = maximumDifference(half, quarter);
     const convergence = coarseDifference.map((value, i) => value / fineDifference[i]);
@@ -151,7 +143,7 @@ try {
       configuration: result.configuration, initial: result.initial,
       rpmAtClosure: result.rpm[0], residualPeak,
       phaseDifferenceDegrees: residualPeak ? wrapAngle(result.configuration.gridPhase - coast.voltageAngle) * 180 / Math.PI : null,
-      jsMetrics, omMetrics, rmsError, absolute, coarseDifference, fineDifference, convergence,
+      peaksByStep, jsMetrics, omMetrics, rmsError, absolute, coarseDifference, fineDifference, convergence,
     };
   }
   console.log(JSON.stringify({ version, msl: '4.1.0', signals, cases: report }, null, 2));
