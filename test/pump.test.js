@@ -50,7 +50,8 @@ function advanceTaylor([ix, iy, fx, fy, w, ux, uy], h) {
 }
 
 test('Насосний вибіг і замикання збігаються з оберненою Γ-схемою та рядом Тейлора', t => {
-  for (const [closeTime, fromRest] of [[0, false], [0.07660246089890548, false], [0.2, false], [0.2, true]]) {
+  for (const [closeTime, fromRest] of [[0, false], [0.07660246089890548, false], [0.2, false], [0.2, true],
+    [0.0908, false], [0.0908, true]]) {
     const result = simulate({ coastLaw: 'pump', closeTime, fromRest });
     const initial = fromRest ? [0, 0, 0] : pumpState(closeTime);
     let state = [0, 0, ...initial, U * Math.cos(W * closeTime), U * Math.sin(W * closeTime)];

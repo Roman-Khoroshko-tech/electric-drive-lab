@@ -191,3 +191,24 @@ test('Між відліками 100 мкс є локальний пік, яки�
   near(medium.peaks.current, fine.peaks.current, 1e-6);
   near(fine.peaks.current - coarse.peaks.current, 0.01325, 0.0001);
 });
+
+test('Усталений струм при нерухомому роторі відповідає комплексному опору обмотки Δ', () => {
+  const { rotorResistance: rr, statorResistance: rs, magnetizingInductance: m } = parameters;
+  const xr = gridOmega * (m + parameters.rotorLeakage);
+  const xs = gridOmega * (m + parameters.statorLeakage);
+  const factor = (gridOmega * m) ** 2 / (rr ** 2 + xr ** 2);
+  const r = rs + factor * rr, x = xs - factor * xr;
+  const ix = gridPeak * r / (r ** 2 + x ** 2), iy = -ix * x / r;
+  const scale = m * rr / (rr ** 2 + xr ** 2);
+  const state = [-rs * iy / gridOmega, (rs * ix - gridPeak) / gridOmega,
+    scale * (rr * ix + xr * iy), scale * (rr * iy - xr * ix), 0];
+  const derivative = slope(state, 0, 0);
+  for (const j of [0, 2]) {
+    near(derivative[j], -gridOmega * state[j + 1], 1e-9);
+    near(derivative[j + 1], gridOmega * state[j], 1e-9);
+  }
+  const [a, b] = windingCurrents(state);
+  const rms = Math.hypot(...lineCurrents(a, b)) / Math.sqrt(3);
+  near(rms, Math.sqrt(3) * rated.voltage / Math.hypot(r, x), 1e-9);
+  near(rms, 91.116814, 1e-6);
+});

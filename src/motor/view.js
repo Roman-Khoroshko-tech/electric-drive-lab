@@ -178,13 +178,16 @@ function renderAfter(color) {
   get('speed-readout').textContent = ms(postCursor) + ' · ' + speedReading + ' об/хв';
 }
 
-function scheduleRender() {
+let redrawResults = false;
+function scheduleRender(includeResults = true) {
+  if (includeResults) redrawResults = true;
   if (frame) return;
   frame = requestAnimationFrame(() => {
     frame = 0;
     const color = palette();
     renderBefore(color);
-    if (moving && direct && !results.hidden) renderAfter(color);
+    if (redrawResults && moving && direct && !results.hidden) renderAfter(color);
+    redrawResults = false;
   });
 }
 
@@ -213,7 +216,7 @@ function requestSimulation() {
   results.setAttribute('aria-busy', 'true');
   delete status.dataset.error;
   status.textContent = '';
-  scheduleRender();
+  scheduleRender(false);
   runLatest();
 }
 
@@ -253,9 +256,13 @@ function receiveResult({ data }) {
   }
   clearTimeout(workerTimer);
   activeRequest = undefined;
-  if (data.id !== requested) {
+  const pending = data.id !== requested;
+  if (pending) {
+    // Keep only the newest queued input, but present each complete pair during a drag.
     runLatest();
-    return;
+    if (activeRequest === undefined || data.error ||
+        data.moving.configuration.coastLaw !== coastLaw ||
+        data.moving.configuration.coastTime !== coastTime) return;
   }
   if (data.error) {
     showError('Помилка розрахунку. ' + data.error);
@@ -277,7 +284,7 @@ function receiveResult({ data }) {
   });
   status.textContent = '';
   results.hidden = false;
-  results.setAttribute('aria-busy', 'false');
+  if (!pending) results.setAttribute('aria-busy', 'false');
   scheduleRender();
 }
 

@@ -262,6 +262,34 @@ async function checkWaveDrag({ send, read }) {
   assert.notEqual(start, initialTime);
   await read(() => new Promise(resolve => requestAnimationFrame(resolve)));
   const beforeDrag = await vectors();
+  // Keep sending new positions while the worker is busy. Both current plots
+  // must repaint before input stops, even if a newer time is already queued.
+  await until(() => read(ready), 'початкова точка перетягування');
+  const updates = await read(async () => {
+    const results = document.getElementById('transient-results');
+    const wave = document.querySelector('#waveforms canvas').getBoundingClientRect();
+    const plots = ['current-moving', 'current-direct'].map(id => document.getElementById(id));
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    await frame();
+    await frame();
+    const previous = plots.map(canvas => canvas.toDataURL());
+    let changes = 0;
+    const deadline = performance.now() + 3000;
+    for (let i = 0; changes < 2 && performance.now() < deadline; i++) {
+      window.dispatchEvent(new MouseEvent('mousemove', {
+        buttons: 1, clientX: wave.left + wave.width * (0.36 + (i % 40) / 100), clientY: wave.top + 45,
+      }));
+      await frame();
+      if (results.getAttribute('aria-busy') !== 'true') continue;
+      const images = plots.map(canvas => canvas.toDataURL());
+      if (images.every((image, j) => image !== previous[j])) {
+        changes++;
+        previous.splice(0, previous.length, ...images);
+      }
+    }
+    return changes;
+  });
+  assert.equal(updates, 2, 'Обидва графіки струмів мають змінюватися під час безперервного руху.');
   await mouse('mouseMoved', 0.57, { buttons: 1 });
   await until(async () => await time() > start, 'оновлення часу під час перетягування');
   const end = await time();
@@ -272,6 +300,8 @@ async function checkWaveDrag({ send, read }) {
   await read(() => new Promise(resolve => requestAnimationFrame(resolve)));
   assert.equal(await time(), end, 'Курсор рухається після відпускання кнопки.');
   await until(() => read(ready), 'розрахунок після перетягування курсора');
+  const coastMs = await read(() => document.getElementById('coast-time').valueAsNumber);
+  await compareResults(read, coastMs / 1000, end / 1000);
   const checks = await read(() => {
     window.stopDragCheck();
     return window.dragChecks;
