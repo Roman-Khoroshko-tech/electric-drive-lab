@@ -28,7 +28,7 @@ npm run preview
 
 ## GitHub Pages
 
-[Робочий процес публікації](.github/workflows/pages.yml) запускається вручну. Він запускає тести, збирає сайт і публікує вміст `dist/`. Після додавання цього файла до основної гілки виберіть **Settings → Pages → Source → GitHub Actions**, а потім **Actions → Publish GitHub Pages → Run workflow**. [Інструкція GitHub](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site#publishing-with-a-custom-github-actions-workflow)
+[Робочий процес публікації](.github/workflows/pages.yml) запускається автоматично після кожного push у `main`. GitHub Pages отримує вміст `dist/` лише після успішних `npm test` і `npm run build`. Для повторної публікації без нового коміту виберіть **Actions → Publish GitHub Pages → Run workflow** та гілку `main`. [Інструкція GitHub](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site#publishing-with-a-custom-github-actions-workflow)
 
 ## Верифікація
 
