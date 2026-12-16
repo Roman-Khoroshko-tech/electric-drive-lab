@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -13,17 +14,29 @@ for (const file of await readdir(src, { recursive: true })) {
 
 const dist = path.join(root, 'dist');
 await mkdir(dist, { recursive: true });
-for (const entry of ['index.html', 'src']) {
-  await cp(path.join(root, entry), path.join(dist, entry), { recursive: true });
-}
-
+await cp(src, path.join(dist, 'src'), { recursive: true });
 const page = await readFile(path.join(root, 'motor-reclose.html'), 'utf8');
-await writeFile(path.join(dist, 'motor-reclose.html'),
-  page.replace('./dist/motor-reclose-offline.html', './motor-reclose-offline.html'));
-
+const catalog = await readFile(path.join(root, 'index.html'), 'utf8');
 const [css, theme, model, charts, worker, view] = await Promise.all([
   'styles.css', 'theme.js', 'motor/model.js', 'motor/charts.js', 'motor/worker.js', 'motor/view.js',
 ].map(file => readFile(path.join(src, file), 'utf8')));
+
+// Use one cache key for both entry pages and their entire module graph.
+const sources = [catalog, page, css, theme, model, charts, worker, view];
+const version = createHash('sha256').update(JSON.stringify(sources.map(s => s.replaceAll('\r\n', '\n'))))
+  .digest('hex').slice(0, 16);
+function versionAssets(source) {
+  return source.replace(/(['"])(\.\/[\w/-]+\.(?:css|js))\1/g, (match, quote, url) =>
+    quote + url + '?v=' + version + quote);
+}
+for (const [file, source] of [
+  ['index.html', catalog],
+  ['motor-reclose.html', page.replace('./dist/motor-reclose-offline.html', './motor-reclose-offline.html')],
+  ['src/motor/view.js', view],
+  ['src/motor/worker.js', worker],
+]) {
+  await writeFile(path.join(dist, file), versionAssets(source));
+}
 
 function literal(value) {
   return JSON.stringify(value).replaceAll('<', '\\u003c');

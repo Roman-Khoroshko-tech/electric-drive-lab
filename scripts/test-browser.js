@@ -414,8 +414,9 @@ async function checkUnavailable(session, url, server) {
   const page = url + 'motor-reclose.html';
   let missingWorker = false;
   const alterRequest = request => {
-    if (!missingWorker && request.url === base + 'src/motor/model.js') request.url = base + 'index.html';
-    if (missingWorker && request.url === base + 'src/motor/worker.js') request.url = base + 'missing.js';
+    const pathname = request.url.split('?')[0];
+    if (!missingWorker && pathname === base + 'src/motor/model.js') request.url = base + 'index.html';
+    if (missingWorker && pathname === base + 'src/motor/worker.js') request.url = base + 'missing.js';
   };
   server.prependListener('request', alterRequest);
   try {
@@ -471,6 +472,19 @@ const executable = await browserPath();
 const build = spawnSync(process.execPath, [path.join(root, 'scripts/build.js')], { cwd: root, stdio: 'inherit' });
 if (build.error) throw build.error;
 assert.equal(build.status, 0, 'Статична збірка повинна завершитися успішно.');
+
+// Every import, including the worker's model, must bypass previous builds together.
+const versions = new Set();
+for (const file of ['index.html', 'motor-reclose.html', 'src/motor/view.js', 'src/motor/worker.js']) {
+  const source = await readFile(path.join(root, 'dist', file), 'utf8');
+  const assets = [...source.matchAll(/['"](\.\/[^'"]+?\.(?:js|css)(?:\?[^'"]*)?)['"]/g)];
+  assert.ok(assets.length, file);
+  for (const [, url] of assets) {
+    assert.match(url, /\?v=[a-f0-9]{16}$/, file + ' ' + url);
+    versions.add(url.split('?')[1]);
+  }
+}
+assert.equal(versions.size, 1, 'Модулі сайту повинні мати спільну версію.');
 
 const tempRoot = await realpath(os.tmpdir());
 const profile = await mkdtemp(path.join(tempRoot, 'electric-drive-browser-'));
